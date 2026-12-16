@@ -223,22 +223,46 @@ jobs:
             printf 'exists=false\n' >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Set up Node.js for Mozilla signing
+      - name: Restore signed XPI from a previous promotion attempt
+        id: restore
         if: steps.version.outputs.stable == 'true' && steps.existing.outputs.exists != 'true'
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: reddit2tg-nonha-signed-firefox-${{ inputs.tag }}
+          path: dist/restored-signed
+
+      - name: Reuse previously signed Firefox extension
+        if: steps.restore.outcome == 'success' && steps.existing.outputs.exists != 'true'
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t signed_files < <(find dist/restored-signed -maxdepth 1 -type f -name '*.xpi' -print)
+          test "${#signed_files[@]}" -eq 1 || { echo "Previous promotion artifact does not contain exactly one XPI" >&2; exit 1; }
+          version="${RELEASE_TAG#standalone-v}"
+          xpi="dist/reddit2tg-nonha-browser-firefox-${version}.xpi"
+          cp "${signed_files[0]}" "$xpi"
+          unzip -Z1 "$xpi" | grep -Fxq 'META-INF/manifest.mf' || { echo "Stored XPI has no Mozilla signature manifest" >&2; exit 1; }
+          (cd dist && sha256sum *.tar.gz *.deb *.zip *.xpi > SHA256SUMS)
+
+      - name: Set up Node.js for Mozilla signing
+        if: steps.version.outputs.stable == 'true' && steps.existing.outputs.exists != 'true' && steps.restore.outcome != 'success'
         uses: actions/setup-node@v4
         with:
           node-version: 22
 
       - name: Prepare Firefox extension for signing
-        if: steps.version.outputs.stable == 'true' && steps.existing.outputs.exists != 'true'
+        if: steps.version.outputs.stable == 'true' && steps.existing.outputs.exists != 'true' && steps.restore.outcome != 'success'
         run: python3 scripts/prepare-firefox-signing.py
 
       - name: Install web-ext 8 or newer
-        if: steps.version.outputs.stable == 'true' && steps.existing.outputs.exists != 'true'
+        if: steps.version.outputs.stable == 'true' && steps.existing.outputs.exists != 'true' && steps.restore.outcome != 'success'
         run: npm install --global 'web-ext@^8.0.0'
 
       - name: Sign Firefox extension through Mozilla AMO
-        if: steps.version.outputs.stable == 'true' && steps.existing.outputs.exists != 'true'
+        if: steps.version.outputs.stable == 'true' && steps.existing.outputs.exists != 'true' && steps.restore.outcome != 'success'
         env:
           AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
           AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
@@ -260,6 +284,15 @@ jobs:
           unzip -Z1 "$xpi" | grep -Fxq 'META-INF/manifest.mf' || { echo "Mozilla signature manifest missing from XPI" >&2; exit 1; }
           (cd dist && sha256sum *.tar.gz *.deb *.zip *.xpi > SHA256SUMS)
           echo "Signed Firefox XPI verified: $xpi"
+
+      - name: Preserve signed XPI for idempotent promotion retries
+        if: steps.version.outputs.stable == 'true' && steps.existing.outputs.exists != 'true' && steps.restore.outcome != 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: reddit2tg-nonha-signed-firefox-${{ inputs.tag }}
+          path: dist/reddit2tg-nonha-browser-firefox-${{ inputs.tag }}.xpi
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Verify final release bundle
         if: steps.existing.outputs.exists != 'true'
