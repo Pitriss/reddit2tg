@@ -148,6 +148,8 @@ jobs:
         run: node --test browser-extension/test.mjs
       - name: Package Firefox and Chromium extensions
         run: python3 scripts/package-browser-extension.py
+      - name: Prepare and validate stable Firefox signing source
+        run: python3 scripts/prepare-firefox-signing.py
       - name: Upload browser extensions
         uses: actions/upload-artifact@v4
         with:

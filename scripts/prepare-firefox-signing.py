@@ -20,7 +20,8 @@ def main():
         raise SystemExit("Cannot read application version from Cargo.toml")
     version = match.group(1)
     if not re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,3}", version):
-        raise SystemExit("Only stable numeric application versions can be signed for Firefox")
+        print("Skipping Firefox signing source for prerelease application version")
+        return
 
     manifest = json.loads((SOURCE / "manifest.json").read_text())
     manifest["version"] = version
