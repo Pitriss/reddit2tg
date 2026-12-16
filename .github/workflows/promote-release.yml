@@ -103,6 +103,7 @@ jobs:
           fetch-depth: 0
 
       - name: Verify tag matches source version
+        id: version
         env:
           RELEASE_TAG: ${{ inputs.tag }}
         shell: bash
@@ -115,6 +116,10 @@ jobs:
             echo "Cargo.toml version $cargo_version does not match requested tag $RELEASE_TAG" >&2
             exit 1
           fi
+          case "$cargo_version" in
+            *-*) printf 'stable=false\n' >> "$GITHUB_OUTPUT" ;;
+            *) printf 'stable=true\n' >> "$GITHUB_OUTPUT" ;;
+          esac
 
       - name: Download exact CI bundle
         uses: actions/download-artifact@v4
@@ -125,7 +130,7 @@ jobs:
           repository: ${{ github.repository }}
           run-id: ${{ inputs.source_run_id }}
 
-      - name: Verify immutable release bundle
+      - name: Verify immutable CI bundle
         env:
           RELEASE_TAG: ${{ inputs.tag }}
         shell: bash
@@ -133,7 +138,7 @@ jobs:
           set -euo pipefail
           version="${RELEASE_TAG#standalone-v}"
 
-          cat > expected-assets.txt <<EOF
+          cat > expected-ci-assets.txt <<EOF
           SHA256SUMS
           reddit2tg-nonha-${version}-linux-aarch64-musl.tar.gz
           reddit2tg-nonha-${version}-linux-arm64-stretch-musl.tar.gz
@@ -149,10 +154,9 @@ jobs:
           reddit2tg-nonha-browser-chromium-${version}.zip
           EOF
 
+          LC_ALL=C sort -o expected-ci-assets.txt expected-ci-assets.txt
           find dist -maxdepth 1 -type f -printf '%f\n' | LC_ALL=C sort > actual-assets.txt
-          LC_ALL=C sort -o expected-assets.txt expected-assets.txt
-          diff -u expected-assets.txt actual-assets.txt
-
+          diff -u expected-ci-assets.txt actual-assets.txt
           test "$(wc -l < dist/SHA256SUMS)" -eq 12
           (cd dist && sha256sum -c SHA256SUMS)
 
@@ -160,11 +164,17 @@ jobs:
             members="$(ar t "$deb")"
             printf '%s\n' "$members" | grep -qx 'control.tar.xz'
             printf '%s\n' "$members" | grep -qx 'data.tar.xz'
-            if printf '%s\n' "$members" | grep -q '\.zst$'; then
+            if printf '%s\n' "$members" | grep -q '\\.zst$'; then
               echo "Stretch package unexpectedly contains zstd-compressed members: $deb" >&2
               exit 1
             fi
           done
+
+          cp expected-ci-assets.txt expected-release-assets.txt
+          if [ "${{ steps.version.outputs.stable }}" = true ]; then
+            printf '%s\n' "reddit2tg-nonha-browser-firefox-${version}.xpi" >> expected-release-assets.txt
+          fi
+          LC_ALL=C sort -o expected-release-assets.txt expected-release-assets.txt
 
       - name: Create or verify exact tag
         env:
@@ -201,14 +211,64 @@ jobs:
             mkdir published-existing
             gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir published-existing
             find published-existing -maxdepth 1 -type f -printf '%f\n' | LC_ALL=C sort > existing-assets.txt
-            diff -u expected-assets.txt existing-assets.txt
-            cmp dist/SHA256SUMS published-existing/SHA256SUMS
+            diff -u expected-release-assets.txt existing-assets.txt
             (cd published-existing && sha256sum -c SHA256SUMS)
+            while IFS= read -r asset; do
+              [ "$asset" = SHA256SUMS ] && continue
+              cmp "dist/$asset" "published-existing/$asset"
+            done < expected-ci-assets.txt
             printf 'exists=true\n' >> "$GITHUB_OUTPUT"
-            echo "Release $RELEASE_TAG already contains the exact immutable bundle; nothing will be overwritten."
+            echo "Release $RELEASE_TAG already contains the exact immutable CI bundle and signed browser extension; nothing will be overwritten."
           else
             printf 'exists=false\n' >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Set up Node.js for Mozilla signing
+        if: steps.version.outputs.stable == 'true' && steps.existing.outputs.exists != 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Prepare Firefox extension for signing
+        if: steps.version.outputs.stable == 'true' && steps.existing.outputs.exists != 'true'
+        run: python3 scripts/prepare-firefox-signing.py
+
+      - name: Install web-ext 8 or newer
+        if: steps.version.outputs.stable == 'true' && steps.existing.outputs.exists != 'true'
+        run: npm install --global 'web-ext@^8.0.0'
+
+      - name: Sign Firefox extension through Mozilla AMO
+        if: steps.version.outputs.stable == 'true' && steps.existing.outputs.exists != 'true'
+        env:
+          AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+          AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$AMO_JWT_ISSUER" || { echo "Missing GitHub Actions secret AMO_JWT_ISSUER" >&2; exit 1; }
+          test -n "$AMO_JWT_SECRET" || { echo "Missing GitHub Actions secret AMO_JWT_SECRET" >&2; exit 1; }
+          web_ext_version="$(web-ext --version)"
+          web_ext_major="${web_ext_version%%.*}"
+          test "$web_ext_major" -ge 8 || { echo "web-ext 8 or newer is required for initial unlisted submissions" >&2; exit 1; }
+          web-ext sign --channel=unlisted --source-dir=dist/firefox-sign-source --artifacts-dir=dist/firefox-signed --api-key="$AMO_JWT_ISSUER" --api-secret="$AMO_JWT_SECRET"
+          mapfile -t signed_files < <(find dist/firefox-signed -maxdepth 1 -type f -name '*.xpi' -print)
+          test "${#signed_files[@]}" -eq 1 || { echo "Expected exactly one signed Firefox XPI" >&2; exit 1; }
+          version="${RELEASE_TAG#standalone-v}"
+          xpi="dist/reddit2tg-nonha-browser-firefox-${version}.xpi"
+          cp "${signed_files[0]}" "$xpi"
+          unzip -Z1 "$xpi" | grep -Fxq 'META-INF/manifest.mf' || { echo "Mozilla signature manifest missing from XPI" >&2; exit 1; }
+          (cd dist && sha256sum *.tar.gz *.deb *.zip *.xpi > SHA256SUMS)
+          echo "Signed Firefox XPI verified: $xpi"
+
+      - name: Verify final release bundle
+        if: steps.existing.outputs.exists != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          find dist -maxdepth 1 -type f -printf '%f\n' | LC_ALL=C sort > final-assets.txt
+          diff -u expected-release-assets.txt final-assets.txt
+          (cd dist && sha256sum -c SHA256SUMS)
 
       - name: Publish immutable GitHub Release
         if: steps.existing.outputs.exists != 'true'
@@ -223,7 +283,11 @@ jobs:
           case "$version" in
             *-*) prerelease=(--prerelease) ;;
           esac
-          gh release create "$RELEASE_TAG" dist/*.tar.gz dist/*.deb dist/*.zip dist/SHA256SUMS --verify-tag --generate-notes --latest=false --title "reddit2tg-nonha $RELEASE_TAG" "${prerelease[@]}" --repo "$GITHUB_REPOSITORY"
+          assets=(dist/*.tar.gz dist/*.deb dist/*.zip dist/SHA256SUMS)
+          if compgen -G "dist/*.xpi" >/dev/null; then
+            assets+=(dist/*.xpi)
+          fi
+          gh release create "$RELEASE_TAG" "${assets[@]}" --verify-tag --generate-notes --latest=false --title "reddit2tg-nonha $RELEASE_TAG" "${prerelease[@]}" --repo "$GITHUB_REPOSITORY"
 
       - name: Verify published asset set
         env:
@@ -236,6 +300,12 @@ jobs:
           mkdir published-verify
           gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir published-verify
           find published-verify -maxdepth 1 -type f -printf '%f\n' | LC_ALL=C sort > published-assets.txt
-          diff -u expected-assets.txt published-assets.txt
-          cmp dist/SHA256SUMS published-verify/SHA256SUMS
+          diff -u expected-release-assets.txt published-assets.txt
           (cd published-verify && sha256sum -c SHA256SUMS)
+          while IFS= read -r asset; do
+            [ "$asset" = SHA256SUMS ] && continue
+            cmp "dist/$asset" "published-verify/$asset"
+          done < expected-ci-assets.txt
+          if [ -f dist/SHA256SUMS ] && compgen -G "dist/*.xpi" >/dev/null; then
+            cmp dist/SHA256SUMS published-verify/SHA256SUMS
+          fi
