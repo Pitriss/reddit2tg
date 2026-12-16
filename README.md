@@ -215,7 +215,7 @@ Operator and forum IDs are saved in SQLite, and explicit nonzero values in the c
 In the private bot chat, use `/setup`, `/status`, or `/reauth` at any time. In the bound General topic, these commands also work. During incomplete setup, unrelated messages are ignored instead of relayed. Only one process may poll the Telegram bot.
 
 ## Browser extension: Firefox and Chromium
-# standalone Firefox signing
+### Firefox signing and distribution
 
 The Firefox XPI is signed during release promotion, not on every branch build. This avoids submitting the same extension version to AMO for every commit.
 
@@ -235,8 +235,9 @@ The optional extension exports only the cookies that apply to the currently open
 
 Download the corresponding browser ZIP from the standalone CI bundle/release or build both ZIPs using `python3 scripts/package-browser-extension.py` from a checkout. Extract the ZIP into its own directory.
 
-- Firefox: open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on**, and select the extracted `manifest.json`. Firefox removes the temporary add-on on restart; a permanently installable release requires Mozilla signing. The source directory can also be loaded temporarily.
-- Chromium/Chrome: open `chrome://extensions`, enable Developer mode, select **Load unpacked**, and choose the extracted Chromium directory.
+- Firefox stable release: download `reddit2tg-nonha-browser-firefox-VERSION.xpi` from the GitHub Release. In Firefox open `about:addons`, use the gear menu, choose **Install Add-on From File**, and select the XPI. Mozilla's signature permits normal persistent installation without Developer Mode.
+- Firefox development/prerelease ZIP: it is unsigned and can only be loaded temporarily through `about:debugging#/runtime/this-firefox` (or in an unbranded development build).
+- Chromium/Chrome: the current ZIP is an unpacked development build and requires Developer mode. Persistent installation without Developer Mode needs an unlisted Chrome Web Store submission or an administrator-managed force-install policy; that distribution path is not configured yet.
 - In a normal browser window, visit `https://www.reddit.com/chat/`, log in, click the extension and explicitly choose **Export session**. Select the local destination. The extension preserves applicable cookies (including HttpOnly and session cookies); it never displays or transmits their values. If an isolated Firefox session is ambiguous, export is refused rather than mixing different accounts.
 - Import the exported JSON from stdin as the service user, as shown above. The bridge verifies a fresh chat login and checks the account identity before writing credentials. Delete the local export after successful import; it is a plaintext credential file, not a document to share.
 
