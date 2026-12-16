@@ -571,7 +571,7 @@ To publish a version, first push the version commit and wait for its **Build and
 For example:
 
 ```sh
-gh workflow run promote-release.yml --ref standalone -f tag=standalone-v0.3.1 -f source_run_id=123456789
+gh workflow run promote-release.yml --ref standalone -f tag=standalone-v0.3.2 -f source_run_id=123456789
 ```
 
 Published releases are immutable through this workflow: it never uploads with `--clobber`. A rerun is idempotent: if the tag already points to the exact source commit and the existing Release contains the exact same asset set and checksums, promotion succeeds without replacing anything. A different tag target or different published bundle is rejected.
