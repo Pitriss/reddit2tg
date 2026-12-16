@@ -336,7 +336,9 @@ impl RedditClient {
         Ok(current)
     }
 
-    async fn refresh_matrix_session_locked(&self) -> Result<MatrixSession> {
+    // Check a freshly supplied browser session without trusting the cached SQLite
+    // token and without mutating the running bridge's session.
+    pub async fn probe_browser_session(&self) -> Result<MatrixSession> {
         if cookie_value(&self.cookie_header, "reddit_session").is_none() {
             return Err(auth_error(
                 "reddit.session is missing reddit_session cookie",
@@ -374,6 +376,11 @@ impl RedditClient {
             .matrix_session_from_token(token.token, expires_at_ms)
             .await
             .map_err(|error| auth_error(format!("fresh Matrix token failed whoami: {error}")))?;
+        Ok(session)
+    }
+
+    async fn refresh_matrix_session_locked(&self) -> Result<MatrixSession> {
+        let session = self.probe_browser_session().await?;
         self.install_session(session.clone()).await?;
         info!(
             user_id = %session.user_id,

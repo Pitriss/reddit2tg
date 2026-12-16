@@ -114,11 +114,6 @@ impl Bridge {
         Ok(())
     }
 
-    pub async fn probe_runtime_config(&self) -> Result<()> {
-        self.telegram.probe().await?;
-        Ok(())
-    }
-
     pub async fn reconcile_names(&self, dry_run: bool) -> Result<String> {
         self.reddit
             .ensure_session(self.cfg.bridge.refresh_before_secs)
@@ -979,6 +974,13 @@ impl Bridge {
                     Ok(result) => result.context("Telegram worker requested runtime recovery"),
                     Err(error) => Err(anyhow!("Telegram worker task failed: {error}")),
                 }
+            }
+            _ = crate::setup::wait_for_session_change(&self.cfg) => {
+                matrix_task.abort();
+                telegram_task.abort();
+                let _ = matrix_task.await;
+                let _ = telegram_task.await;
+                Err(anyhow!("local Reddit session changed; recreating bridge with new credentials"))
             }
             _ = tokio::signal::ctrl_c() => {
                 matrix_task.abort();
@@ -1857,7 +1859,7 @@ impl Bridge {
             }
         }
 
-        let text = "⚠ reddit2tg: automatická obnova Reddit autentizace selhala. Bridge bude dál zkoušet obnovu. Pokud se stav sám neopraví, obnov reddit.session v /etc/reddit2tg/config.toml a restartuj službu. Žádné přihlašovací údaje nejsou součástí této zprávy.";
+        let text = "⚠ reddit2tg: automatická obnova Reddit autentizace selhala. Bridge bude dál zkoušet obnovu. Pokud se stav sám neopraví, použij /reauth v soukromém chatu s botem nebo v General. Původní postup přes config.toml a restart zůstává podporovaný. Žádné přihlašovací údaje nejsou součástí této zprávy.";
         match self.telegram.send_general(text).await {
             Ok(()) => {
                 if let Err(error) = self.db.set_auth_alert_active(true) {
@@ -1997,7 +1999,9 @@ impl Bridge {
         for update in updates {
             next_offset = next_offset.max(update.update_id + 1);
             if let Some(message) = update.message.as_ref() {
-                if self.telegram.accepts(message) {
+                if crate::setup::handle_active_command(&self.cfg, &self.db, &self.telegram, message).await? {
+                    // Setup commands are deliberately never relayed to Reddit.
+                } else if self.telegram.accepts(message) {
                     info!(
                         update_id = update.update_id,
                         message_id = message.message_id,

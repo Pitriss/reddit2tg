@@ -201,6 +201,19 @@ After obtaining the IDs, remove the temporary shell variable:
 unset TG_BOT_TOKEN
 ```
 
+## First-time standalone activation
+
+The existing full manual configuration and Firefox shell helper remain supported. Alternatively set only the BotFather token in the `[telegram]` section of `/etc/reddit2tg/config.toml`, with `operator_user_id = 0` and `chat_id = 0`. Leave `reddit.session` empty. Start the service normally. In this mode only the Telegram setup worker runs; no Reddit messages are relayed.
+
+1. As the service user, run `sudo -u reddit2tg reddit2tg setup-code`. Send its one-time command in the **private** chat with your bot. The 10-minute code is consumed atomically; the first stranger cannot claim the bot.
+2. Follow the bot instructions: create a private supergroup with Topics, add the bot as administrator with Manage Topics permission, and send `/bind` in General. The bot validates the forum before binding it.
+3. Export your own logged-in browser session to `reddit2tg-session.json` with the extension. Import it locally using `sudo -u reddit2tg reddit2tg import-session < reddit2tg-session.json`. For an existing plain cookie header, pipe it to `reddit2tg import-session --raw` instead. For a remote server transfer the file using SSH. Do not send the file or cookie to Telegram.
+4. The importer validates fresh Reddit Chat/Matrix authentication without reusing the database's cached access token. It rejects a different known Reddit account, and installs the credential atomically in an owner-only file alongside the SQLite database (not in SQLite). Once an imported session exists, it takes precedence over the manual configuration. Remove the export file after successful import. The running service starts or reloads the bridge automatically.
+
+Operator and forum IDs are saved in SQLite, and explicit nonzero values in the configuration take precedence. Existing manual setup still works. A different Reddit account requires its own database. If switching from an old database with room mappings but no recoverable account identity, use the existing manual configuration to authenticate and establish the identity first.
+
+In the private bot chat, use `/setup`, `/status`, or `/reauth` at any time. In the bound General topic, these commands also work. During incomplete setup, unrelated messages are ignored instead of relayed. Only one process may poll the Telegram bot.
+
 ## Reddit authentication
 
 `reddit2tg` does not need your Reddit password and does not need Firefox/Chromium on the server. The bridge uses cookies copied from an already logged-in Reddit browser session. `reddit_session` must be present, but for reliable automatic refresh keep the **complete set of unexpired cookies that the browser would send to `https://www.reddit.com/chat/`**. Live testing showed that reducing the session to only a small cookie whitelist can make Reddit return HTTP 403. A current `token_v2` may be reused at startup, but automatic long-running refresh does not depend on it.

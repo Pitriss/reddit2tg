@@ -2,6 +2,7 @@ mod bridge;
 mod config;
 mod db;
 mod reddit;
+mod setup;
 mod telegram;
 
 use std::{path::PathBuf, time::Duration};
@@ -33,6 +34,14 @@ struct Cli {
 enum Command {
     Run,
     Check,
+    /// Print a short-lived, single-use Telegram operator pairing code.
+    SetupCode,
+    /// Validate and install a browser session from stdin (never from arguments).
+    ImportSession {
+        /// Accept a raw Cookie header instead of the extension's JSON export.
+        #[arg(long)]
+        raw: bool,
+    },
     ReconcileNames {
         #[arg(long)]
         dry_run: bool,
@@ -53,10 +62,11 @@ fn build_bridge(cfg: &Config, db: &Db) -> Result<Bridge> {
 
 async fn run_supervised(cfg: &Config, db: &Db) -> Result<()> {
     let mut recovery_generation = 0u64;
-    let mut bridge = build_bridge(cfg, db)?;
-    bridge.probe_runtime_config().await?;
-
     loop {
+        let Some(effective) = setup::wait_until_ready(cfg, db).await? else {
+            return Ok(());
+        };
+        let bridge = build_bridge(&effective, db)?;
         match bridge.run().await {
             Ok(()) => return Ok(()),
             Err(error) => {
@@ -68,7 +78,6 @@ async fn run_supervised(cfg: &Config, db: &Db) -> Result<()> {
                     "bridge runtime unhealthy; recreating Reddit and Telegram clients"
                 );
                 sleep(Duration::from_secs(RUNTIME_RECOVERY_DELAY_SECS)).await;
-                bridge = build_bridge(cfg, db)?;
             }
         }
     }
@@ -90,9 +99,17 @@ async fn main() -> Result<()> {
 
     match cli.command.unwrap_or(Command::Run) {
         Command::Run => run_supervised(&cfg, &db).await,
-        Command::Check => build_bridge(&cfg, &db)?.check().await,
+        Command::SetupCode => setup::print_pairing_code(&cfg, &db),
+        Command::ImportSession { raw } => setup::import_session(&cfg, &db, raw).await,
+        Command::Check => {
+            let effective = setup::effective_config(&cfg, &db)?;
+            setup::require_ready(&effective)?;
+            build_bridge(&effective, &db)?.check().await
+        }
         Command::ReconcileNames { dry_run } => {
-            let report = build_bridge(&cfg, &db)?.reconcile_names(dry_run).await?;
+            let effective = setup::effective_config(&cfg, &db)?;
+            setup::require_ready(&effective)?;
+            let report = build_bridge(&effective, &db)?.reconcile_names(dry_run).await?;
             println!("{report}");
             Ok(())
         }

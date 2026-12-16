@@ -229,13 +229,9 @@ impl TelegramClient {
         })
     }
 
-    pub async fn probe(&self) -> Result<Value> {
+    pub async fn probe_bot(&self) -> Result<Value> {
         let me: Value = self.call("getMe", &serde_json::json!({})).await?;
-        let bot_id = me
-            .get("id")
-            .and_then(Value::as_i64)
-            .ok_or_else(|| anyhow::anyhow!("Telegram getMe response has no numeric bot id"))?;
-
+        anyhow::ensure!(me.get("id").and_then(Value::as_i64).is_some(), "Telegram getMe response has no numeric bot id");
         let webhook: Value = self.call("getWebhookInfo", &serde_json::json!({})).await?;
         if webhook
             .get("url")
@@ -245,6 +241,13 @@ impl TelegramClient {
             bail!("Telegram bot currently has a webhook configured; remove it before using getUpdates polling");
         }
 
+        Ok(me)
+    }
+
+    pub async fn probe(&self) -> Result<Value> {
+        let me = self.probe_bot().await?;
+        let bot_id = me.get("id").and_then(Value::as_i64)
+            .ok_or_else(|| anyhow::anyhow!("Telegram getMe response has no numeric bot id"))?;
         let chat: Value = self
             .call("getChat", &serde_json::json!({"chat_id": self.chat_id}))
             .await?;
@@ -504,6 +507,17 @@ impl TelegramClient {
             tokio::time::sleep(Duration::from_millis(3200)).await;
         }
         Ok(message_ids)
+    }
+
+    pub async fn send_setup_reply(&self, message: &Message, text: &str) -> Result<()> {
+        let mut body = serde_json::json!({"chat_id": message.chat.id, "text": text});
+        if message.chat.id < 0 {
+            if let Some(thread) = message.message_thread_id.filter(|id| *id > 1) {
+                body["message_thread_id"] = serde_json::json!(thread);
+            }
+        }
+        let _: Message = self.call("sendMessage", &body).await?;
+        Ok(())
     }
 
     pub async fn send_general(&self, text: &str) -> Result<()> {

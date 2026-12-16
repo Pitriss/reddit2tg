@@ -5,6 +5,7 @@ use serde::Deserialize;
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct Config {
+    #[serde(default)]
     pub reddit: RedditConfig,
     pub telegram: TelegramConfig,
     #[serde(default)]
@@ -15,15 +16,24 @@ pub struct Config {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct RedditConfig {
+    #[serde(default)]
     pub session: String,
     #[serde(default = "default_homeserver")]
     pub homeserver: String,
 }
 
+impl Default for RedditConfig {
+    fn default() -> Self {
+        Self { session: String::new(), homeserver: default_homeserver() }
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct TelegramConfig {
     pub bot_token: String,
+    #[serde(default)]
     pub chat_id: i64,
+    #[serde(default)]
     pub operator_user_id: i64,
 }
 
@@ -90,17 +100,16 @@ impl Config {
     }
 
     fn validate(&self) -> Result<()> {
-        if self.reddit.session.trim().is_empty() {
-            bail!("reddit.session must not be empty");
+        if self.telegram.bot_token.trim().is_empty()
+            || self.telegram.bot_token.contains("PASTE_BOT_TOKEN")
+        {
+            bail!("configure telegram.bot_token before starting the bot");
         }
-        if self.telegram.bot_token.trim().is_empty() {
-            bail!("telegram.bot_token must not be empty");
+        if self.telegram.chat_id > 0 {
+            bail!("telegram.chat_id must be a supergroup ID or 0 for setup");
         }
-        if self.telegram.chat_id == 0 {
-            bail!("telegram.chat_id must not be 0");
-        }
-        if self.telegram.operator_user_id <= 0 {
-            bail!("telegram.operator_user_id must be positive");
+        if self.telegram.operator_user_id < 0 {
+            bail!("telegram.operator_user_id must be positive or 0 for setup");
         }
         if self.bridge.matrix_timeout_ms < 1_000 || self.bridge.matrix_timeout_ms > 60_000 {
             bail!("bridge.matrix_timeout_ms must be in 1000..60000");
@@ -111,8 +120,19 @@ impl Config {
         Ok(())
     }
 
+    pub fn has_reddit_session(&self) -> bool {
+        self.reddit_cookie_header().split(';').any(|pair| {
+            pair.trim().split_once('=').is_some_and(|(key, value)| {
+                key.trim() == "reddit_session" && !value.trim().is_empty()
+            })
+        })
+    }
+
     pub fn reddit_cookie_header(&self) -> String {
         let raw = self.reddit.session.trim();
+        if raw.is_empty() || raw == "PASTE_TOML_ESCAPED_COOKIE_HEADER_HERE" {
+            return String::new();
+        }
         if raw.contains('=') {
             raw.to_owned()
         } else {

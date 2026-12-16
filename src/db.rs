@@ -5,7 +5,7 @@ use std::{
 };
 
 use anyhow::{Context, Result};
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
 #[derive(Debug, Clone)]
 pub struct Db {
@@ -202,6 +202,51 @@ impl Db {
         Ok(())
     }
 
+    // Pairing is single-use even if multiple polling/CLI processes race.
+    pub fn issue_setup_code(&self, code: &str, expires_at: i64) -> Result<()> {
+        let mut conn = self.connect()?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let paired: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM meta WHERE key = 'setup_operator_id')",
+            [], |row| row.get(0),
+        )?;
+        anyhow::ensure!(!paired, "operator already paired");
+        tx.execute(
+            "INSERT INTO meta(key,value) VALUES('setup_pairing',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            [format!("{expires_at}:{code}")],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn claim_setup_operator(&self, code: &str, operator_id: i64, now: i64) -> Result<bool> {
+        if operator_id <= 0 {
+            return Ok(false);
+        }
+        let mut conn = self.connect()?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let paired: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM meta WHERE key = 'setup_operator_id')",
+            [], |row| row.get(0),
+        )?;
+        let pending: Option<String> = tx.query_row(
+            "SELECT value FROM meta WHERE key = 'setup_pairing'",
+            [], |row| row.get(0),
+        ).optional()?;
+        let valid = !paired && pending.as_deref().and_then(|value| value.split_once(':'))
+            .is_some_and(|(expiry, secret)| {
+                expiry.parse::<i64>().is_ok_and(|deadline| deadline >= now)
+                    && secret == code
+            });
+        if !valid {
+            return Ok(false);
+        }
+        tx.execute("INSERT INTO meta(key,value) VALUES('setup_operator_id',?1)", [operator_id.to_string()])?;
+        tx.execute("DELETE FROM meta WHERE key = 'setup_pairing'", [])?;
+        tx.commit()?;
+        Ok(true)
+    }
+
     pub fn auth_alert_active(&self) -> Result<bool> {
         Ok(self.get_meta("auth_alert_active")?.as_deref() == Some("1"))
     }
@@ -255,8 +300,18 @@ impl Db {
     }
 
     pub fn save_matrix_session(&self, session: &StoredMatrixSession) -> Result<()> {
-        let conn = self.connect()?;
-        conn.execute(
+        let mut conn = self.connect()?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let bound: Option<String> = tx.query_row(
+            "SELECT value FROM meta WHERE key='reddit_account_id'", [], |row| row.get(0)
+        ).optional()?;
+        anyhow::ensure!(bound.as_deref().is_none_or(|id| id == session.user_id),
+            "Reddit account differs from the account bound to this database; use a separate database");
+        tx.execute(
+            "INSERT OR IGNORE INTO meta(key,value) VALUES('reddit_account_id',?1)",
+            [&session.user_id],
+        )?;
+        tx.execute(
             r#"INSERT INTO matrix_auth(singleton, access_token, user_id, expires_at_ms, updated_at)
                VALUES(1, ?1, ?2, ?3, ?4)
                ON CONFLICT(singleton) DO UPDATE SET
@@ -271,6 +326,7 @@ impl Db {
                 now_unix()
             ],
         )?;
+        tx.commit()?;
         Ok(())
     }
 
