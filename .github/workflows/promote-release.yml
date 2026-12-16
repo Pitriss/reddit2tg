@@ -198,7 +198,7 @@ jobs:
             git push origin "refs/tags/$RELEASE_TAG"
           fi
 
-      - name: Inspect existing Release
+      - name: Collect HA Debian packages and inspect existing Release
         id: existing
         env:
           GH_TOKEN: ${{ github.token }}
@@ -206,17 +206,56 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # Pin retries to the HA version already published with this tag.
           if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             rm -rf published-existing
             mkdir published-existing
             gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir published-existing
             find published-existing -maxdepth 1 -type f -printf '%f\n' | LC_ALL=C sort > existing-assets.txt
+            ha_version="$(sed -nE 's/^reddit2tg_([0-9A-Za-z.+-]+)_amd64\.deb$/\1/p' existing-assets.txt)"
+            existing=true
+          else
+            # Include prereleases. Versions before 0.4 predate HA.
+            ha_tag="$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
+              jq -er '[.[][] | select(.draft == false and .published_at != null)
+                | select(.tag_name | test("^v[0-9]+[.][0-9]+[.][0-9]+([-+][A-Za-z0-9.+-]+)?$"))
+                | select((.tag_name | ltrimstr("v") | split(".") | .[:2] | map(tonumber)) >= [0,4])]
+                | max_by(.published_at).tag_name')"
+            ha_version="${ha_tag#v}"
+            existing=false
+          fi
+
+          # Older standalone releases may have no HA packages at all.
+          if [[ -n "$ha_version" ]]; then
+            echo "Verifying HA Debian packages from v$ha_version"
+            mkdir ha-packages
+            patterns=()
+            for arch in amd64 arm64 arm64-stretch armhf armhf-stretch; do
+              asset="reddit2tg_${ha_version}_${arch}.deb"
+              patterns+=(--pattern "$asset")
+              echo "$asset" >> expected-release-assets.txt
+            done
+            gh release download "v$ha_version" --repo "$GITHUB_REPOSITORY" --dir ha-packages --pattern SHA256SUMS "${patterns[@]}"
+            (
+              cd ha-packages
+              test "$(find . -maxdepth 1 -name '*.deb' -type f | wc -l)" -eq 5
+              sha256sum *.deb > verified-debs.txt
+              while IFS= read -r line; do
+                grep -Fxq "$line" SHA256SUMS || { echo "HA checksum missing or invalid: $line" >&2; exit 1; }
+              done < verified-debs.txt
+            )
+            cp ha-packages/*.deb dist/
+            cat ha-packages/verified-debs.txt >> dist/SHA256SUMS
+            LC_ALL=C sort -o expected-release-assets.txt expected-release-assets.txt
+          fi
+
+          if [[ "$existing" == true ]]; then
             diff -u expected-release-assets.txt existing-assets.txt
             (cd published-existing && sha256sum -c SHA256SUMS)
             while IFS= read -r asset; do
               [ "$asset" = SHA256SUMS ] && continue
               cmp "dist/$asset" "published-existing/$asset"
-            done < expected-ci-assets.txt
+            done < <(grep -vE '[.]xpi$' expected-release-assets.txt)
             printf 'exists=true\n' >> "$GITHUB_OUTPUT"
             echo "Release $RELEASE_TAG already contains the exact immutable CI bundle and signed browser extension; nothing will be overwritten."
           else
@@ -338,7 +377,7 @@ jobs:
           while IFS= read -r asset; do
             [ "$asset" = SHA256SUMS ] && continue
             cmp "dist/$asset" "published-verify/$asset"
-          done < expected-ci-assets.txt
+          done < <(grep -vE '[.]xpi$' expected-release-assets.txt)
           if [ -f dist/SHA256SUMS ] && compgen -G "dist/*.xpi" >/dev/null; then
             cmp dist/SHA256SUMS published-verify/SHA256SUMS
           fi
