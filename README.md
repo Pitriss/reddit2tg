@@ -214,6 +214,17 @@ Operator and forum IDs are saved in SQLite, and explicit nonzero values in the c
 
 In the private bot chat, use `/setup`, `/status`, or `/reauth` at any time. In the bound General topic, these commands also work. During incomplete setup, unrelated messages are ignored instead of relayed. Only one process may poll the Telegram bot.
 
+## Browser extension: Firefox and Chromium
+
+The optional extension exports only the cookies that apply to the currently opened Reddit Chat tab, from its actual browser cookie store. It has no background script, no remote endpoint, no telemetry and no automatic export. It does not read other websites. The original manual configuration and Firefox shell helper below remain supported.
+
+Download the corresponding browser ZIP from the standalone CI bundle/release or build both ZIPs using `python3 scripts/package-browser-extension.py` from a checkout. Extract the ZIP into its own directory.
+
+- Firefox: open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on**, and select the extracted `manifest.json`. Firefox removes the temporary add-on on restart; a permanently installable release requires Mozilla signing. The source directory can also be loaded temporarily.
+- Chromium/Chrome: open `chrome://extensions`, enable Developer mode, select **Load unpacked**, and choose the extracted Chromium directory.
+- In a normal browser window, visit `https://www.reddit.com/chat/`, log in, click the extension and explicitly choose **Export session**. Select the local destination. The extension preserves applicable cookies (including HttpOnly and session cookies); it never displays or transmits their values. If an isolated Firefox session is ambiguous, export is refused rather than mixing different accounts.
+- Import the exported JSON from stdin as the service user, as shown above. The bridge verifies a fresh chat login and checks the account identity before writing credentials. Delete the local export after successful import; it is a plaintext credential file, not a document to share.
+
 ## Reddit authentication
 
 `reddit2tg` does not need your Reddit password and does not need Firefox/Chromium on the server. The bridge uses cookies copied from an already logged-in Reddit browser session. `reddit_session` must be present, but for reliable automatic refresh keep the **complete set of unexpired cookies that the browser would send to `https://www.reddit.com/chat/`**. Live testing showed that reducing the session to only a small cookie whitelist can make Reddit return HTTP 403. A current `token_v2` may be reused at startup, but automatic long-running refresh does not depend on it.
@@ -530,6 +541,8 @@ reddit2tg-nonha-VERSION-linux-arm64-stretch-musl.tar.gz
 reddit2tg-nonha-VERSION-linux-armhf-stretch-musl.tar.gz
 reddit2tg-nonha_VERSION_arm64-stretch.deb
 reddit2tg-nonha_VERSION_armhf-stretch.deb
+reddit2tg-nonha-browser-firefox-VERSION.zip
+reddit2tg-nonha-browser-chromium-VERSION.zip
 SHA256SUMS
 ```
 

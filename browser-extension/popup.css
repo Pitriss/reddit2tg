@@ -1,0 +1,12 @@
+body {
+  color-scheme: light dark;
+  font: 14px/1.5 system-ui, sans-serif;
+  margin: 16px;
+  min-width: 290px;
+  max-width: 380px;
+}
+h1 { font-size: 18px; margin: 0 0 12px; }
+.warning { border-inline-start: 3px solid #b98531; padding-inline-start: 9px; }
+button { font: inherit; padding: 8px 14px; cursor: pointer; }
+button:disabled { cursor: wait; }
+#status { white-space: pre-wrap; overflow-wrap: anywhere; }

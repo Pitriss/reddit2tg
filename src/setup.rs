@@ -6,7 +6,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use anyhow::{bail, ensure, Context, Result};
+use anyhow::{ensure, Context, Result};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use serde::Deserialize;
 
@@ -147,16 +147,9 @@ pub async fn import_session(base: &Config, db: &Db, raw: bool) -> Result<()> {
     // deliberately insufficient to accept the supplied cookie.
     let verified = RedditClient::new(&cfg, db.clone())?.probe_browser_session().await
         .map_err(|_| anyhow::anyhow!("Reddit session validation failed; open Reddit Chat in the browser, sign in and export again"))?;
-    let known = db.get_meta("reddit_account_id")?
-        .or(db.load_matrix_session()?.map(|session| session.user_id));
-    if let Some(id) = known {
-        ensure!(id == verified.user_id, "Reddit account differs from the existing database; import rejected");
-    } else if !db.rooms()?.is_empty() {
-        bail!("existing database has chat mappings but no verifiable Reddit account identity; use the existing configuration or a separate database");
-    }
     // Never store the long-lived browser cookie in Telegram or the SQLite database.
-    // Pin the verified identity before publishing the local credential file.
-    db.set_meta("reddit_account_id", &verified.user_id)?;
+    // Pin the verified identity transactionally before publishing the credential file.
+    db.bind_imported_reddit_account(&verified.user_id)?;
     atomic_write(&session_path(&cfg), &header)?;
     println!("Reddit session verified for {} and installed. The running bridge will reload it.", verified.user_id);
     Ok(())
@@ -203,7 +196,7 @@ async fn handle_command(base: &Config, db: &Db, telegram: &TelegramClient, messa
     let command = first.split('@').next().unwrap_or(first);
     let private = message.chat.id > 0 && message.chat.id == from.id;
     let general = message.chat.id < 0 && message.message_thread_id.is_none_or(|id| id == 1);
-    let cfg = effective_config(base, db)?;
+    let cfg = if active { base.clone() } else { effective_config(base, db)? };
     if cfg.telegram.operator_user_id == 0 {
         if !private || command != "/start" {
             return Ok(false);

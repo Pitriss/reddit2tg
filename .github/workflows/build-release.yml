@@ -140,8 +140,24 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  browser-extension:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test browser session export
+        run: node --test browser-extension/test.mjs
+      - name: Package Firefox and Chromium extensions
+        run: python3 scripts/package-browser-extension.py
+      - name: Upload browser extensions
+        uses: actions/upload-artifact@v4
+        with:
+          name: reddit2tg-nonha-build-browser-${{ github.sha }}
+          path: dist/*.zip
+          if-no-files-found: error
+          retention-days: 7
+
   bundle:
-    needs: build
+    needs: [build, browser-extension]
     runs-on: ubuntu-24.04
 
     steps:
@@ -157,7 +173,7 @@ jobs:
         run: |
           set -euo pipefail
           cd dist
-          sha256sum *.tar.gz *.deb > SHA256SUMS
+          sha256sum *.tar.gz *.deb *.zip > SHA256SUMS
           cat SHA256SUMS
 
       - name: Upload combined workflow artifact
@@ -167,5 +183,6 @@ jobs:
           path: |
             dist/*.tar.gz
             dist/*.deb
+            dist/*.zip
             dist/SHA256SUMS
           if-no-files-found: error

@@ -299,6 +299,27 @@ impl Db {
             .optional()?)
     }
 
+    pub fn bind_imported_reddit_account(&self, user_id: &str) -> Result<()> {
+        let mut conn = self.connect()?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let known: Option<String> = tx.query_row(
+            "SELECT value FROM meta WHERE key='reddit_account_id'", [], |row| row.get(0)
+        ).optional()?;
+        let stored: Option<String> = tx.query_row(
+            "SELECT user_id FROM matrix_auth WHERE singleton=1", [], |row| row.get(0)
+        ).optional()?;
+        for identity in [known.as_deref(), stored.as_deref()].into_iter().flatten() {
+            anyhow::ensure!(identity == user_id, "Reddit account differs from the existing database; import rejected");
+        }
+        if known.is_none() && stored.is_none() {
+            let has_rooms: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM rooms)", [], |row| row.get(0))?;
+            anyhow::ensure!(!has_rooms, "existing database has chat mappings but no verifiable Reddit account identity; use the existing configuration or a separate database");
+        }
+        tx.execute("INSERT OR IGNORE INTO meta(key,value) VALUES('reddit_account_id',?1)", [user_id])?;
+        tx.commit()?;
+        Ok(())
+    }
+
     pub fn save_matrix_session(&self, session: &StoredMatrixSession) -> Result<()> {
         let mut conn = self.connect()?;
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;

@@ -145,13 +145,15 @@ jobs:
           reddit2tg-nonha_${version}_arm64.deb
           reddit2tg-nonha_${version}_armhf-stretch.deb
           reddit2tg-nonha_${version}_armhf.deb
+          reddit2tg-nonha-browser-firefox-${version}.zip
+          reddit2tg-nonha-browser-chromium-${version}.zip
           EOF
 
           find dist -maxdepth 1 -type f -printf '%f\n' | LC_ALL=C sort > actual-assets.txt
           LC_ALL=C sort -o expected-assets.txt expected-assets.txt
           diff -u expected-assets.txt actual-assets.txt
 
-          test "$(wc -l < dist/SHA256SUMS)" -eq 10
+          test "$(wc -l < dist/SHA256SUMS)" -eq 12
           (cd dist && sha256sum -c SHA256SUMS)
 
           for deb in "dist/reddit2tg-nonha_${version}_arm64-stretch.deb" "dist/reddit2tg-nonha_${version}_armhf-stretch.deb"; do
@@ -221,7 +223,7 @@ jobs:
           case "$version" in
             *-*) prerelease=(--prerelease) ;;
           esac
-          gh release create "$RELEASE_TAG" dist/*.tar.gz dist/*.deb dist/SHA256SUMS --verify-tag --generate-notes --latest=false --title "reddit2tg-nonha $RELEASE_TAG" "${prerelease[@]}" --repo "$GITHUB_REPOSITORY"
+          gh release create "$RELEASE_TAG" dist/*.tar.gz dist/*.deb dist/*.zip dist/SHA256SUMS --verify-tag --generate-notes --latest=false --title "reddit2tg-nonha $RELEASE_TAG" "${prerelease[@]}" --repo "$GITHUB_REPOSITORY"
 
       - name: Verify published asset set
         env:

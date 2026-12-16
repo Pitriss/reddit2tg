@@ -27,6 +27,7 @@ install -m 0644 config.example.toml "$WORK/$TAR_ROOT/config.example.toml"
 install -m 0755 etc/init.d/reddit2tg "$WORK/$TAR_ROOT/etc/init.d/reddit2tg"
 install -m 0644 etc/systemd/system/reddit2tg.service "$WORK/$TAR_ROOT/etc/systemd/system/reddit2tg.service"
 install -m 0755 scripts/install-devuan.sh "$WORK/$TAR_ROOT/scripts/install-devuan.sh"
+install -m 0755 scripts/firefox-reddit-cookies.sh "$WORK/$TAR_ROOT/scripts/firefox-reddit-cookies.sh"
 
 SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct 2>/dev/null || date +%s)}
 export SOURCE_DATE_EPOCH
@@ -39,6 +40,7 @@ install -m 0755 "$BIN" "$DEB_ROOT/usr/bin/reddit2tg"
 install -m 0644 README.md "$DEB_ROOT/usr/share/doc/reddit2tg-nonha/README.md"
 install -m 0644 LICENSE "$DEB_ROOT/usr/share/doc/reddit2tg-nonha/LICENSE"
 install -m 0644 config.example.toml "$DEB_ROOT/usr/share/doc/reddit2tg-nonha/examples/config.toml"
+install -m 0755 scripts/firefox-reddit-cookies.sh "$DEB_ROOT/usr/share/doc/reddit2tg-nonha/examples/firefox-reddit-cookies.sh"
 install -m 0755 etc/init.d/reddit2tg "$DEB_ROOT/etc/init.d/reddit2tg"
 install -m 0644 etc/systemd/system/reddit2tg.service "$DEB_ROOT/lib/systemd/system/reddit2tg.service"
 

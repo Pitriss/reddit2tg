@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "name": "reddit2tg standalone session export",
+  "version": "0.1.0",
+  "description": "Export your own active Reddit Chat session for local import into reddit2tg.",
+  "permissions": [
+    "cookies",
+    "activeTab",
+    "downloads"
+  ],
+  "host_permissions": [
+    "https://www.reddit.com/*"
+  ],
+  "action": {
+    "default_title": "reddit2tg session export",
+    "default_popup": "popup.html"
+  }
+}
