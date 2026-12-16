@@ -290,7 +290,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: reddit2tg-nonha-signed-firefox-${{ inputs.tag }}
-          path: dist/reddit2tg-nonha-browser-firefox-${{ inputs.tag }}.xpi
+          path: dist/*.xpi
           if-no-files-found: error
           retention-days: 30
 
