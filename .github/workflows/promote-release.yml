@@ -164,7 +164,7 @@ jobs:
             members="$(ar t "$deb")"
             printf '%s\n' "$members" | grep -qx 'control.tar.xz'
             printf '%s\n' "$members" | grep -qx 'data.tar.xz'
-            if printf '%s\n' "$members" | grep -q '\\.zst$'; then
+            if printf '%s\n' "$members" | grep -q '\.zst$'; then
               echo "Stretch package unexpectedly contains zstd-compressed members: $deb" >&2
               exit 1
             fi
