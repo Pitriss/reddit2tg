@@ -18,7 +18,7 @@ WORK=$(mktemp -d "${TMPDIR:-/tmp}/reddit2tg-package.XXXXXX")
 trap 'rm -rf "$WORK"' EXIT HUP INT TERM
 mkdir -p "$DIST"
 
-TAR_ROOT="reddit2tg-${VERSION}-${TARGET_NAME}"
+TAR_ROOT="reddit2tg-nonha-${VERSION}-${TARGET_NAME}"
 mkdir -p "$WORK/$TAR_ROOT/etc/init.d" "$WORK/$TAR_ROOT/etc/systemd/system" "$WORK/$TAR_ROOT/scripts"
 install -m 0755 "$BIN" "$WORK/$TAR_ROOT/reddit2tg"
 install -m 0644 README.md "$WORK/$TAR_ROOT/README.md"
@@ -30,27 +30,28 @@ install -m 0755 scripts/install-devuan.sh "$WORK/$TAR_ROOT/scripts/install-devua
 
 SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct 2>/dev/null || date +%s)}
 export SOURCE_DATE_EPOCH
-TAR_FILE="$DIST/reddit2tg-${VERSION}-${TARGET_NAME}.tar.gz"
+TAR_FILE="$DIST/reddit2tg-nonha-${VERSION}-${TARGET_NAME}.tar.gz"
 tar --sort=name --mtime="@$SOURCE_DATE_EPOCH" --owner=0 --group=0 --numeric-owner -C "$WORK" -czf "$TAR_FILE" "$TAR_ROOT"
 
 DEB_ROOT="$WORK/deb"
-mkdir -p "$DEB_ROOT/DEBIAN" "$DEB_ROOT/usr/bin" "$DEB_ROOT/usr/share/doc/reddit2tg/examples" "$DEB_ROOT/etc/init.d" "$DEB_ROOT/lib/systemd/system"
+mkdir -p "$DEB_ROOT/DEBIAN" "$DEB_ROOT/usr/bin" "$DEB_ROOT/usr/share/doc/reddit2tg-nonha/examples" "$DEB_ROOT/etc/init.d" "$DEB_ROOT/lib/systemd/system"
 install -m 0755 "$BIN" "$DEB_ROOT/usr/bin/reddit2tg"
-install -m 0644 README.md "$DEB_ROOT/usr/share/doc/reddit2tg/README.md"
-install -m 0644 LICENSE "$DEB_ROOT/usr/share/doc/reddit2tg/LICENSE"
-install -m 0644 config.example.toml "$DEB_ROOT/usr/share/doc/reddit2tg/examples/config.toml"
+install -m 0644 README.md "$DEB_ROOT/usr/share/doc/reddit2tg-nonha/README.md"
+install -m 0644 LICENSE "$DEB_ROOT/usr/share/doc/reddit2tg-nonha/LICENSE"
+install -m 0644 config.example.toml "$DEB_ROOT/usr/share/doc/reddit2tg-nonha/examples/config.toml"
 install -m 0755 etc/init.d/reddit2tg "$DEB_ROOT/etc/init.d/reddit2tg"
 install -m 0644 etc/systemd/system/reddit2tg.service "$DEB_ROOT/lib/systemd/system/reddit2tg.service"
 
 cat > "$DEB_ROOT/DEBIAN/control" <<EOF_CONTROL
-Package: reddit2tg
+Package: reddit2tg-nonha
+Conflicts: reddit2tg
 Version: $VERSION
 Section: net
 Priority: optional
 Architecture: $ARCH
 Maintainer: Pitriss <5106460+Pitriss@users.noreply.github.com>
 Depends: adduser, lsb-base
-Description: self-hosted Reddit Chat to Telegram bridge
+Description: self-hosted Reddit Chat to Telegram bridge (standalone, non-HA)
  reddit2tg bridges Reddit Chat direct messages to Telegram forum topics
  and relays Telegram topic replies back to Reddit Chat.
 EOF_CONTROL
@@ -72,7 +73,7 @@ chown reddit2tg:reddit2tg /var/lib/reddit2tg
 chmod 0750 /var/lib/reddit2tg
 install -d -o root -g reddit2tg -m 0750 /etc/reddit2tg
 if [ ! -e /etc/reddit2tg/config.toml ]; then
-  install -o root -g reddit2tg -m 0640 /usr/share/doc/reddit2tg/examples/config.toml /etc/reddit2tg/config.toml
+  install -o root -g reddit2tg -m 0640 /usr/share/doc/reddit2tg-nonha/examples/config.toml /etc/reddit2tg/config.toml
 fi
 if [ ! -e /var/log/reddit2tg.log ]; then
   install -o reddit2tg -g reddit2tg -m 0640 /dev/null /var/log/reddit2tg.log
@@ -137,7 +138,7 @@ config_ok=false
 if is_running; then
   running=true
   config_ok=true
-elif ! cmp -s /etc/reddit2tg/config.toml /usr/share/doc/reddit2tg/examples/config.toml; then
+elif ! cmp -s /etc/reddit2tg/config.toml /usr/share/doc/reddit2tg-nonha/examples/config.toml; then
   if run_config_check; then
     config_ok=true
   fi
@@ -148,7 +149,7 @@ if is_enabled; then
 fi
 
 if [ "$config_ok" != true ]; then
-  if cmp -s /etc/reddit2tg/config.toml /usr/share/doc/reddit2tg/examples/config.toml; then
+  if cmp -s /etc/reddit2tg/config.toml /usr/share/doc/reddit2tg-nonha/examples/config.toml; then
     echo "reddit2tg: edit /etc/reddit2tg/config.toml."
   else
     echo "reddit2tg: configuration check did not succeed."
@@ -216,11 +217,11 @@ if [ -n "$DEB_FILE_SUFFIX" ]; then
       exit 1
       ;;
   esac
-  DEB_FILE="$DIST/reddit2tg_${VERSION}_${ARCH}-${DEB_FILE_SUFFIX}.deb"
+  DEB_FILE="$DIST/reddit2tg-nonha_${VERSION}_${ARCH}-${DEB_FILE_SUFFIX}.deb"
 else
-  DEB_FILE="$DIST/reddit2tg_${VERSION}_${ARCH}.deb"
+  DEB_FILE="$DIST/reddit2tg-nonha_${VERSION}_${ARCH}.deb"
 fi
-dpkg-deb --root-owner-group --build "$DEB_ROOT" "$DEB_FILE" >/dev/null
+dpkg-deb -Zxz --root-owner-group --build "$DEB_ROOT" "$DEB_FILE" >/dev/null
 
 printf '%s\n' "$TAR_FILE"
 printf '%s\n' "$DEB_FILE"

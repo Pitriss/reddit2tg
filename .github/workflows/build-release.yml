@@ -1,10 +1,12 @@
-name: Build and bundle
+name: Build and bundle (standalone)
 
 on:
   push:
     branches:
-      - '**'
+      - standalone
   pull_request:
+    branches:
+      - standalone
   workflow_dispatch:
 
 permissions:
@@ -115,23 +117,28 @@ jobs:
           DEB_FILE_SUFFIX: ${{ matrix.deb_suffix }}
         run: bash scripts/package-release.sh 'target/${{ matrix.target }}/release/reddit2tg'
 
-      - name: Verify Debian package architecture
+      - name: Verify Debian package identity and architecture
         shell: bash
         run: |
           set -euo pipefail
           deb="$(find dist -maxdepth 1 -type f -name '*.deb' -print -quit)"
           test -n "$deb"
+          test "$(dpkg-deb -f "$deb" Package)" = "reddit2tg-nonha"
           test "$(dpkg-deb -f "$deb" Architecture)" = "${{ matrix.deb_arch }}"
+          if [ -n "${{ matrix.deb_suffix }}" ]; then
+            ar t "$deb" | grep -qx control.tar.xz
+            ar t "$deb" | grep -qx data.tar.xz
+          fi
 
       - name: Upload architecture artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: reddit2tg-build-${{ matrix.artifact_name }}-${{ github.sha }}
+          name: reddit2tg-nonha-build-${{ matrix.artifact_name }}-${{ github.sha }}
           path: |
             dist/*.tar.gz
             dist/*.deb
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 7
 
   bundle:
     needs: build
@@ -141,7 +148,7 @@ jobs:
       - name: Download all architecture artifacts
         uses: actions/download-artifact@v4
         with:
-          pattern: reddit2tg-build-*-${{ github.sha }}
+          pattern: reddit2tg-nonha-build-*-${{ github.sha }}
           path: dist
           merge-multiple: true
 
@@ -156,7 +163,7 @@ jobs:
       - name: Upload combined workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: reddit2tg-${{ github.sha }}
+          name: reddit2tg-nonha-${{ github.sha }}
           path: |
             dist/*.tar.gz
             dist/*.deb

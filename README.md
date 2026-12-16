@@ -492,9 +492,11 @@ sudo tail -f /var/log/reddit2tg.log
 
 ## Remote build and GitHub releases
 
+This permanent `standalone` branch is the non-HA product line. Its Debian package and release archives are named `reddit2tg-nonha`. The executable, service account, service name and existing configuration/data paths remain `reddit2tg` for compatibility. The Debian package conflicts with `reddit2tg` because the packages share runtime files; do not install both variants together. Before switching variants, back up configuration and SQLite state and verify schema compatibility. Standalone release tags use `standalone-vVERSION`, never the HA/main release tags.
+
 The repository contains `.github/workflows/build-release.yml`. Compilation and packaging therefore run on GitHub-hosted Ubuntu runners; the target Devuan/Linux host does not need Rust or build tools.
 
-For every branch push, pull request and manual workflow run, GitHub Actions first runs `cargo test --locked`, then cross-compiles three static MUSL release targets in parallel with `cross`:
+For pushes to `standalone`, pull requests targeting `standalone` and manual workflow runs, GitHub Actions first runs `cargo test --locked`, then cross-compiles five static MUSL build variants in parallel with `cross` (including Debian Stretch ARM compatibility builds):
 
 | Debian arch | Rust target | Typical use |
 | --- | --- | --- |
@@ -505,30 +507,34 @@ For every branch push, pull request and manual workflow run, GitHub Actions firs
 Each architecture is verified to have no dynamic program interpreter and is packaged independently. The combined GitHub Actions artifact contains:
 
 ```text
-reddit2tg-VERSION-linux-x86_64-musl.tar.gz
-reddit2tg-VERSION-linux-aarch64-musl.tar.gz
-reddit2tg-VERSION-linux-armv7-musleabihf.tar.gz
-reddit2tg_VERSION_amd64.deb
-reddit2tg_VERSION_arm64.deb
-reddit2tg_VERSION_armhf.deb
+reddit2tg-nonha-VERSION-linux-x86_64-musl.tar.gz
+reddit2tg-nonha-VERSION-linux-aarch64-musl.tar.gz
+reddit2tg-nonha-VERSION-linux-armv7-musleabihf.tar.gz
+reddit2tg-nonha_VERSION_amd64.deb
+reddit2tg-nonha_VERSION_arm64.deb
+reddit2tg-nonha_VERSION_armhf.deb
+reddit2tg-nonha-VERSION-linux-arm64-stretch-musl.tar.gz
+reddit2tg-nonha-VERSION-linux-armhf-stretch-musl.tar.gz
+reddit2tg-nonha_VERSION_arm64-stretch.deb
+reddit2tg-nonha_VERSION_armhf-stretch.deb
 SHA256SUMS
 ```
 
 The ARMv7 target is hard-float and maps to Debian/Devuan `armhf`. It does not cover ARMv6-only boards. For current Raspberry Pi OS/Devuan 64-bit installations, prefer the `arm64` package.
 
-Release publication is deliberately separated from compilation. `.github/workflows/build-release.yml` builds and tests branch commits and uploads one combined `reddit2tg-<commit-sha>` workflow artifact; pushing a `v*` tag does **not** start another build.
+Release publication is deliberately separated from compilation. `.github/workflows/build-release.yml` builds and tests branch commits and uploads one combined `reddit2tg-nonha-<commit-sha>` workflow artifact; pushing a `standalone-v*` tag does **not** start another build.
 
-To publish a version, first push the version commit and wait for its **Build and bundle** workflow run to succeed. Then promote that exact successful run with `.github/workflows/promote-release.yml`, supplying the requested tag and the source workflow `run_id`. The promotion workflow verifies that the source run succeeded, checks out its exact commit SHA, verifies that `Cargo.toml` matches the requested tag, downloads the already-built combined bundle, validates the exact asset set and `SHA256SUMS`, checks the Stretch `.deb` compression, creates or verifies the tag at that exact SHA, and finally creates the GitHub Release.
+To publish a version, first push the version commit and wait for its **Build and bundle (standalone)** workflow run to succeed. Then promote that exact successful run with `.github/workflows/promote-release.yml`, supplying the requested tag and the source workflow `run_id`. The promotion workflow verifies that the source run succeeded, checks out its exact commit SHA, verifies that `Cargo.toml` matches the requested tag, downloads the already-built combined bundle, validates the exact asset set and `SHA256SUMS`, checks the Stretch `.deb` compression, creates or verifies the tag at that exact SHA, and finally creates the GitHub Release.
 
 For example:
 
 ```sh
-gh workflow run promote-release.yml -f tag=v0.4.0-alpha2 -f source_run_id=123456789
+gh workflow run promote-release.yml --ref standalone -f tag=standalone-v0.3.1 -f source_run_id=123456789
 ```
 
 Published releases are immutable through this workflow: it never uploads with `--clobber`. A rerun is idempotent: if the tag already points to the exact source commit and the existing Release contains the exact same asset set and checksums, promotion succeeds without replacing anything. A different tag target or different published bundle is rejected.
 
-GitHub requires a `workflow_dispatch` workflow to exist on the repository's default branch before it can be dispatched. Merge the promotion workflow to the default branch before using it to publish a feature-branch or prerelease build; the selected `source_run_id` still determines the exact commit and bundle being released.
+GitHub requires a `workflow_dispatch` workflow to exist on the repository's default branch before it can be dispatched. The workflow already exists on the default branch. Dispatch it explicitly with `--ref standalone`; only a successful build from `standalone` is accepted, and its release is not marked as the repository's latest release.
 
 The `.deb` packages install the static binary as `/usr/bin/reddit2tg`, the SysV init script as `/etc/init.d/reddit2tg`, and an optional systemd unit as `/lib/systemd/system/reddit2tg.service`. They create the unprivileged `reddit2tg` account and `/var/lib/reddit2tg`, and create `/etc/reddit2tg/config.toml` from the example only when that file does not already exist.
 
