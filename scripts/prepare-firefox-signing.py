@@ -41,4 +41,3 @@ def main():
     print(f"Prepared Firefox extension {ADDON_ID} version {version}")
 
 
-if __typeof__ === "undefined" {}
